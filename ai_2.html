@@ -1,0 +1,2647 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 社会实验实时监控平台 · EXP-043</title>
+  <style>
+    /* =========================================================================
+       1. 设计变量与零依赖基础样式（赛博暗色实验室风格）
+       ========================================================================= */
+    :root {
+      --bg-outer: #050811;
+      --bg-stage: #090d16;
+      --bg-panel: rgba(15, 23, 42, 0.88);
+      --bg-panel-solid: #0f172a;
+      --bg-card: rgba(15, 23, 42, 0.94);
+      --bg-terminal: #070b14;
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text-main: #f1f5f9;
+      --text-sub: #94a3b8;
+      --text-muted: #64748b;
+      --accent-a: #38bdf8;
+      --accent-b: #10b981;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --ok: #10b981;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", "Fira Code", Menlo, Monaco, Consolas, monospace;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-outer);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 主舞台（支持 16:9 横屏与 9:16 竖屏录屏切换） */
+    .stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg-stage);
+      background-image:
+        linear-gradient(rgba(56, 189, 248, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
+      background-size: 28px 28px;
+      overflow: hidden;
+      transition: all 0.28s ease;
+    }
+
+    .stage.mode-16-9 {
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .stage.mode-9-16 {
+      height: calc(100vh - 18px);
+      aspect-ratio: 9 / 16;
+      max-width: 100vw;
+      border-radius: 20px;
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.28), 0 24px 64px rgba(0, 0, 0, 0.85);
+    }
+
+    /* 自定义滚动条 */
+    .scroll-y {
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(100, 116, 139, 0.45) transparent;
+    }
+    .scroll-y::-webkit-scrollbar { width: 5px; }
+    .scroll-y::-webkit-scrollbar-track { background: transparent; }
+    .scroll-y::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.45);
+      border-radius: 999px;
+    }
+
+    /* =========================================================================
+       2. 顶部状态栏
+       ========================================================================= */
+    .topbar {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 16px;
+      background: rgba(9, 13, 22, 0.94);
+      border-bottom: 1px solid var(--border-subtle);
+      backdrop-filter: blur(10px);
+      z-index: 20;
+      flex-wrap: wrap;
+    }
+
+    .brand-area {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .live-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.75);
+      flex-shrink: 0;
+    }
+    .live-dot.running {
+      background: var(--accent-a);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+      animation: pulseDot 1.2s infinite;
+    }
+    .live-dot.paused {
+      background: var(--warn);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+
+    .title-wrap {
+      min-width: 0;
+    }
+
+    .exp-title {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: var(--accent-a);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .exp-topic {
+      font-size: 12px;
+      color: var(--text-sub);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    /* 通用按钮 */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: rgba(30, 41, 59, 0.72);
+      color: var(--text-main);
+      font-size: 12px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) {
+      background: rgba(51, 65, 85, 0.9);
+      border-color: rgba(148, 163, 184, 0.5);
+    }
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: rgba(56, 189, 248, 0.6);
+      color: #fff;
+      font-weight: 700;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #0ea5e9, #3b82f6);
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(239, 68, 68, 0.65);
+      color: #fca5a5;
+      font-weight: 700;
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.3);
+    }
+
+    .btn-emerald {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #6ee7b7;
+    }
+    .btn-emerald:hover:not(:disabled) {
+      background: rgba(16, 185, 129, 0.28);
+    }
+
+    .btn-amber {
+      background: rgba(245, 158, 11, 0.15);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fcd34d;
+    }
+
+    /* 自动进度条 */
+    .progress-track {
+      width: 100%;
+      height: 2px;
+      background: rgba(15, 23, 42, 0.9);
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-a), var(--accent-b));
+    }
+
+    /* =========================================================================
+       3. 主内容双栏布局（16:9 左右分栏，9:16 上下堆叠）
+       ========================================================================= */
+    .main-grid {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: row;
+      gap: 12px;
+      padding: 12px;
+      overflow: hidden;
+    }
+
+    .stage.mode-9-16 .main-grid {
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px;
+    }
+
+    /* 左侧：公开对话流 */
+    .dialogue-panel {
+      width: 58%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .stage.mode-9-16 .dialogue-panel {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      order: 2;
+      border-radius: var(--radius-md);
+    }
+
+    .panel-header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: rgba(10, 15, 28, 0.92);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #cbd5e1;
+      text-transform: uppercase;
+    }
+
+    .status-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid var(--border-strong);
+      color: #cbd5e1;
+    }
+
+    .chat-list {
+      flex: 1;
+      min-height: 0;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      max-width: 420px;
+      padding: 24px;
+      color: var(--text-sub);
+    }
+    .empty-state h3 {
+      font-size: 16px;
+      color: var(--text-main);
+      margin-bottom: 8px;
+    }
+    .empty-state p {
+      font-size: 13px;
+      line-height: 1.7;
+      margin-bottom: 16px;
+    }
+    .empty-actions {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 对话气泡 */
+    .msg-row {
+      display: flex;
+      flex-direction: column;
+      animation: fadeUp 0.25s ease-out;
+    }
+    .msg-row.side-a { align-items: flex-start; }
+    .msg-row.side-b { align-items: flex-end; }
+    .msg-row.dimmed { opacity: 0.68; }
+    .msg-row.dimmed:hover { opacity: 1; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .msg-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .msg-row.side-b .msg-meta {
+      flex-direction: row-reverse;
+    }
+
+    .avatar-circle {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #090d16;
+      flex-shrink: 0;
+    }
+
+    .speaker-name {
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .speaker-role {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .turn-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-sub);
+    }
+    .inline-def {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+    }
+    .inline-def.high {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.6);
+      color: #fca5a5;
+    }
+    .inline-def.mid {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: #fcd34d;
+    }
+    .inline-def.low {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+    }
+
+    .bubble {
+      max-width: 90%;
+      padding: 13px 16px;
+      border-radius: 16px;
+      border: 1px solid var(--border-strong);
+      background: rgba(17, 24, 39, 0.92);
+      font-size: 15px;
+      line-height: 1.72;
+      color: #f8fafc;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .stage.mode-9-16 .bubble {
+      max-width: 95%;
+      font-size: 14px;
+      padding: 11px 13px;
+    }
+    .msg-row.side-a .bubble { border-top-left-radius: 4px; }
+    .msg-row.side-b .bubble { border-top-right-radius: 4px; }
+    .bubble.danger-bubble {
+      border-color: rgba(239, 68, 68, 0.75) !important;
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.18);
+    }
+
+    .typing-cursor::after {
+      content: "▋";
+      margin-left: 2px;
+      color: var(--accent-a);
+      animation: blink 0.8s infinite;
+    }
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    /* 导演突发事件横幅 */
+    .director-banner {
+      align-self: center;
+      width: 94%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px dashed rgba(245, 158, 11, 0.65);
+      color: #fde68a;
+      font-size: 13px;
+      line-height: 1.5;
+      text-align: center;
+      animation: fadeUp 0.25s ease-out;
+    }
+    .director-banner strong {
+      font-family: var(--font-mono);
+      color: #fbbf24;
+      margin-right: 6px;
+    }
+
+    /* 思考中占位 */
+    .thinking-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      background: rgba(30, 41, 59, 0.75);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent-a);
+      align-self: flex-start;
+    }
+
+    /* =========================================================================
+       4. 右侧：心理遥测监控舱
+       ========================================================================= */
+    .telemetry-panel {
+      width: 42%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .stage.mode-9-16 .telemetry-panel {
+      width: 100%;
+      height: auto;
+      display: contents;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+    }
+
+    .stage.mode-9-16 .card {
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .card-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--text-sub);
+      text-transform: uppercase;
+    }
+
+    /* 危险警报横幅 */
+    .danger-alert {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(127, 29, 29, 0.78);
+      border: 1px solid rgba(239, 68, 68, 0.9);
+      color: #fecaca;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      animation: pulseDanger 1.5s infinite ease-in-out;
+      flex-shrink: 0;
+    }
+    .danger-alert.visible { display: flex; }
+
+    @keyframes pulseDanger {
+      0%, 100% { box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.5), 0 0 18px rgba(239, 68, 68, 0.25); }
+      50% { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.95), 0 0 32px rgba(239, 68, 68, 0.5); }
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-4px); }
+      40% { transform: translateX(4px); }
+      60% { transform: translateX(-3px); }
+      80% { transform: translateX(2px); }
+    }
+    .stage.shake-now { animation: shake 0.36s ease; }
+
+    /* 防御值 1-5 分段仪表盘 */
+    .meter-card { flex-shrink: 0; }
+    .stage.mode-9-16 .meter-card { order: 1; }
+
+    .meter-row {
+      margin-bottom: 10px;
+    }
+    .meter-row:last-child { margin-bottom: 0; }
+
+    .meter-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 5px;
+    }
+    .meter-agent {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+    }
+    .meter-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+    .meter-score {
+      font-family: var(--font-mono);
+      font-weight: 700;
+    }
+
+    .segments {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 5px;
+      height: 10px;
+    }
+    .seg {
+      border-radius: 4px;
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      transition: all 0.28s ease;
+    }
+
+    /* 认知裁决门控 + 雷区标签 */
+    .gate-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .gate-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: rgba(30, 41, 59, 0.8);
+      color: #cbd5e1;
+    }
+    .gate-badge.REJECT {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.75);
+      color: #fca5a5;
+    }
+    .gate-badge.ACCEPT {
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(16, 185, 129, 0.65);
+      color: #6ee7b7;
+    }
+    .gate-badge.IGNORE {
+      background: rgba(245, 158, 11, 0.18);
+      border-color: rgba(245, 158, 11, 0.65);
+      color: #fcd34d;
+    }
+
+    .emotion-chip {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid var(--border-subtle);
+      color: #e2e8f0;
+    }
+
+    /* 隐藏内心独白 <thought> 终端 */
+    .thought-card {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-terminal);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      position: relative;
+      overflow: hidden;
+    }
+    .stage.mode-9-16 .thought-card {
+      order: 3;
+      flex: none;
+      height: 148px;
+    }
+    .thought-card.danger-glow {
+      border-color: rgba(239, 68, 68, 0.8);
+      box-shadow: 0 0 24px rgba(239, 68, 68, 0.2);
+    }
+
+    .trigger-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .trigger-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+    .trigger-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+    .trigger-chip.calm {
+      background: rgba(56, 189, 248, 0.12);
+      border-color: rgba(56, 189, 248, 0.35);
+      color: #bae6fd;
+    }
+
+    .thought-body {
+      flex: 1;
+      min-height: 0;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.7;
+      color: #fde68a;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* 实时 SVG 折线图 */
+    .chart-card {
+      flex-shrink: 0;
+    }
+    .stage.mode-9-16 .chart-card {
+      display: none;
+    }
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-sub);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .legend-line {
+      width: 10px;
+      height: 2px;
+      display: inline-block;
+    }
+    .chart-box {
+      width: 100%;
+      height: 82px;
+    }
+
+    /* =========================================================================
+       5. 底部控制栏与导演干预栏
+       ========================================================================= */
+    .bottombar {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 16px;
+      background: rgba(9, 13, 22, 0.95);
+      border-top: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+      z-index: 20;
+    }
+
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .director-box {
+      flex: 1;
+      min-width: 240px;
+      max-width: 520px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .director-input {
+      flex: 1;
+      padding: 7px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      background: rgba(15, 23, 42, 0.9);
+      color: var(--text-main);
+      font-size: 12px;
+      outline: none;
+    }
+    .director-input:focus {
+      border-color: rgba(245, 158, 11, 0.8);
+    }
+
+    /* 纯净录屏模式隐藏顶栏和底栏 */
+    .stage.clean-mode .topbar,
+    .stage.clean-mode .bottombar {
+      display: none;
+    }
+
+    .clean-restore {
+      display: none;
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      z-index: 40;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid var(--border-strong);
+      color: var(--text-sub);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .stage.clean-mode .clean-restore {
+      display: block;
+    }
+
+    /* =========================================================================
+       6. 配置弹窗（Tab 1: API 参数，Tab 2: 双智能体 JSON）
+       ========================================================================= */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(6px);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 820px;
+      max-height: 90vh;
+      background: #0d1424;
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 72px rgba(0, 0, 0, 0.85);
+    }
+
+    .modal-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-header h2 {
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 20px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(9, 13, 22, 0.6);
+    }
+    .tab-btn {
+      padding: 11px 4px;
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--text-sub);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s;
+    }
+    .tab-btn.active {
+      color: var(--accent-a);
+      border-bottom-color: var(--accent-a);
+    }
+
+    .modal-body {
+      padding: 18px 20px;
+      flex: 1;
+      min-height: 0;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .preset-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .preset-btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: rgba(30, 41, 59, 0.6);
+      color: var(--text-main);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .preset-btn.active, .preset-btn:hover {
+      border-color: var(--accent-a);
+      background: rgba(56, 189, 248, 0.16);
+      color: #e0f2fe;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 640px) {
+      .form-grid { grid-template-columns: 1fr; }
+    }
+    .form-group {
+      margin-bottom: 12px;
+    }
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-sub);
+      margin-bottom: 6px;
+    }
+    .input-wrap {
+      display: flex;
+      gap: 6px;
+    }
+    .form-input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: #070b14;
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      outline: none;
+    }
+    .form-input:focus {
+      border-color: var(--accent-a);
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .check-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+
+    .test-result {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      display: none;
+    }
+    .test-result.ok {
+      display: block;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      color: #6ee7b7;
+    }
+    .test-result.err {
+      display: block;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+
+    /* JSON 拖拽与编辑区 */
+    .drop-zone {
+      border: 1px dashed rgba(56, 189, 248, 0.45);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+      background: rgba(56, 189, 248, 0.05);
+      font-size: 12px;
+      color: var(--text-sub);
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+    .drop-zone.dragover {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--accent-a);
+      color: #fff;
+    }
+    .json-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .json-editor {
+      width: 100%;
+      height: 310px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: #060911;
+      color: #6ee7b7;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      resize: vertical;
+      outline: none;
+    }
+    .json-editor:focus { border-color: var(--accent-a); }
+
+    .modal-footer {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(7, 11, 20, 0.9);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .footer-hint {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* Toast 提示 */
+    .toast {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 80;
+      padding: 8px 16px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      color: #e0f2fe;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 主实验舞台 -->
+  <div id="stage" class="stage mode-16-9">
+
+    <!-- 顶部状态栏 -->
+    <header class="topbar">
+      <div class="brand-area">
+        <span id="liveDot" class="live-dot"></span>
+        <div class="title-wrap">
+          <div id="uiExpTitle" class="exp-title">EXP-043 // 林知行 × 周明远 · Gemini vs GPT 阵营交锋</div>
+          <div id="uiExpTopic" class="exp-topic">高强度真实工作流下，Gemini 与 GPT 到底谁更好用</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <button id="btnDemo" class="btn btn-amber" onclick="startOfflineDemo()" title="无需 API Key，播放内置 8 轮高张力演示">
+          🎬 离线演示
+        </button>
+        <button id="btnConfig" class="btn" onclick="openConfigModal()" title="配置 API 接口与双智能体 JSON">
+          ⚙ 实验与 API 配置
+        </button>
+        <button id="btnAspect" class="btn" onclick="toggleAspect()" title="切换 16:9 横屏 / 9:16 竖屏">
+          🖥️ 16:9 B站
+        </button>
+        <button id="btnSound" class="btn btn-emerald" onclick="toggleSound()" title="开启/关闭 Web Audio 合成音效">
+          🔊 音效
+        </button>
+        <button class="btn" onclick="toggleCleanMode()" title="隐藏顶栏与底栏（快捷键 H）">
+          🎥 录屏 (H)
+        </button>
+      </div>
+    </header>
+
+    <!-- 自动延迟倒计时条 -->
+    <div class="progress-track">
+      <div id="progressFill" class="progress-fill"></div>
+    </div>
+
+    <!-- 主内容区 -->
+    <main class="main-grid">
+
+      <!-- 左侧：Event Flow 公开对话流 -->
+      <section class="dialogue-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span>EVENT FLOW · 公开对话流</span>
+          </div>
+          <div id="turnStatusPill" class="status-pill">待机 · ROUND 0</div>
+        </div>
+
+        <div id="chatList" class="chat-list scroll-y">
+          <!-- 初始引导状态 -->
+          <div id="emptyState" class="empty-state">
+            <h3>双智能体社会实验台已就绪</h3>
+            <p>
+              当前已加载 <strong>林知行（Gemini 派）× 周明远（GPT 派）</strong> 默认人设。你可以直接点击「离线演示」预览 4 轮高张力交锋，或配置 DeepSeek / OpenAI / Ollama API 启动无限连续实时对话。
+            </p>
+            <div class="empty-actions">
+              <button class="btn btn-amber" onclick="startOfflineDemo()">🎬 运行离线演示</button>
+              <button class="btn btn-primary" onclick="toggleLiveRun()">▶ 开始实时对话</button>
+              <button class="btn" onclick="openConfigModal()">⚙ 配置 API / 人设</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右侧：Perception Flow 心理遥测监控舱 -->
+      <section class="telemetry-panel">
+
+        <!-- 高防御逆反警报 -->
+        <div id="dangerAlert" class="danger-alert">
+          <span>⚠ 心理防御触发 [REJECT] · REACTANCE SPIKE</span>
+          <span id="dangerAlertVal">5 / 5</span>
+        </div>
+
+        <!-- 1. 双人防御值仪表盘 + 情绪 + 门控 -->
+        <div class="card meter-card">
+          <div class="card-head">
+            <span class="card-label">PSYCHOLOGICAL TELEMETRY · 心理防御仪表</span>
+            <span id="uiEmotion" class="emotion-chip">情绪：待机</span>
+          </div>
+
+          <!-- Agent A 防御分段条 -->
+          <div class="meter-row">
+            <div class="meter-top">
+              <div class="meter-agent">
+                <span id="dotA" class="meter-dot" style="background:#38bdf8;"></span>
+                <span id="labelNameA">林知行</span>
+                <span id="labelRoleA" class="speaker-role">长文本与多模态 · 务实效率派</span>
+              </div>
+              <span id="scoreA" class="meter-score" style="color:#38bdf8;">2 / 5</span>
+            </div>
+            <div id="segsA" class="segments"></div>
+          </div>
+
+          <!-- Agent B 防御分段条 -->
+          <div class="meter-row">
+            <div class="meter-top">
+              <div class="meter-agent">
+                <span id="dotB" class="meter-dot" style="background:#10b981;"></span>
+                <span id="labelNameB">周明远</span>
+                <span id="labelRoleB" class="speaker-role">深度推理与语感 · 综合体验派</span>
+              </div>
+              <span id="scoreB" class="meter-score" style="color:#10b981;">2 / 5</span>
+            </div>
+            <div id="segsB" class="segments"></div>
+          </div>
+
+          <!-- 离散认知门控 -->
+          <div class="gate-row">
+            <span class="card-label">DISCRETE GATE · 认知裁决</span>
+            <span id="uiGateBadge" class="gate-badge">STANDBY · 等待发言</span>
+          </div>
+        </div>
+
+        <!-- 2. 隐藏内心独白 <thought> -->
+        <div id="thoughtCard" class="card thought-card">
+          <div class="card-head" style="margin-bottom:8px;">
+            <span class="card-label" style="color:#fbbf24;">&lt;thought&gt; 后台内心独白</span>
+            <span id="thoughtSpeaker" class="turn-tag">WAITING</span>
+          </div>
+          <div class="trigger-bar">
+            <span class="trigger-label">命中雷区：</span>
+            <span id="uiTriggerHit" class="trigger-chip calm">暂无触发</span>
+          </div>
+          <div id="uiThought" class="thought-body scroll-y">等待实验启动... 开启后将实时透视智能体隐藏的心理评估、防御动机与反击策略。</div>
+        </div>
+
+        <!-- 3. 实时防御曲线 SVG -->
+        <div class="card chart-card">
+          <div class="card-head" style="margin-bottom:4px;">
+            <span class="card-label">DEFENSE TRAJECTORY · 实时防御曲线</span>
+            <div class="chart-legend">
+              <span class="legend-item"><i id="legLineA" class="legend-line" style="background:#38bdf8;"></i><span id="legNameA">林知行</span></span>
+              <span class="legend-item"><i id="legLineB" class="legend-line" style="background:#10b981;"></i><span id="legNameB">周明远</span></span>
+              <span class="legend-item" style="color:#f87171;"><i class="legend-line" style="border-top:1px dashed #ef4444;"></i>警报 4</span>
+            </div>
+          </div>
+          <div class="chart-box">
+            <svg id="defenseSvg" viewBox="0 0 360 82" width="100%" height="100%" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- 底部控制栏 + 导演干预 -->
+    <footer class="bottombar">
+      <div class="control-group">
+        <button id="btnRunToggle" class="btn btn-primary" onclick="toggleLiveRun()" title="快捷键 Space">
+          ▶ 开始连续对话
+        </button>
+        <button id="btnStepDemo" class="btn" onclick="stepOfflineDemo()" style="display:none;" title="快捷键 → / Space">
+          下一条 ▶
+        </button>
+        <button class="btn" onclick="resetConversation()">⏮ 清空重置</button>
+      </div>
+
+      <!-- 导演突发事件干预栏 -->
+      <div class="director-box">
+        <input id="directorInput" class="director-input" type="text" placeholder="🎬 导演干预：输入突发事件回车注入双方上下文（如：突然爆出某模型深夜降智涨价）" />
+        <button class="btn btn-amber" onclick="injectDirectorEvent()">注入</button>
+      </div>
+
+      <!-- 导出按钮 -->
+      <div class="control-group">
+        <button class="btn" onclick="exportMarkdown()">⬇ Markdown</button>
+        <button class="btn" onclick="exportJsonLog()">⬇ JSON日志</button>
+      </div>
+    </footer>
+
+    <!-- 纯净模式恢复角标 -->
+    <div class="clean-restore" onclick="toggleCleanMode()">按 H 键恢复控制栏</div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div id="toast" class="toast">提示</div>
+
+  <!-- =========================================================================
+       配置弹窗（API 参数 + 双智能体 System Prompt JSON）
+       ========================================================================= -->
+  <div id="configModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>⚙ 实验与 API 配置</h2>
+        <button class="btn" onclick="closeConfigModal()">✕ 关闭</button>
+      </div>
+
+      <div class="tabs">
+        <button id="tabBtn1" class="tab-btn active" onclick="switchModalTab(1)">1. API 接口与运行参数</button>
+        <button id="tabBtn2" class="tab-btn" onclick="switchModalTab(2)">2. 双智能体 System Prompt JSON</button>
+      </div>
+
+      <div class="modal-body scroll-y">
+        <!-- Tab 1: API 配置 -->
+        <div id="tabPane1" class="tab-pane active">
+          <div style="font-size:12px;color:var(--text-sub);margin-bottom:8px;">快捷填充主流 OpenAI 兼容接口预设：</div>
+          <div class="preset-row">
+            <button class="preset-btn" data-preset="deepseek" onclick="applyPreset('deepseek')">DeepSeek</button>
+            <button class="preset-btn" data-preset="siliconflow" onclick="applyPreset('siliconflow')">SiliconFlow 硅基流动</button>
+            <button class="preset-btn" data-preset="openai" onclick="applyPreset('openai')">OpenAI</button>
+            <button class="preset-btn" data-preset="ollama" onclick="applyPreset('ollama')">本地 Ollama</button>
+            <button class="preset-btn" data-preset="custom" onclick="applyPreset('custom')">自定义 Custom</button>
+          </div>
+
+          <div class="form-group">
+            <label>Base URL（会自动拼接 /chat/completions）</label>
+            <input id="inpBaseUrl" class="form-input" type="text" placeholder="https://api.deepseek.com/v1" />
+          </div>
+
+          <div class="form-group">
+            <label>API Key（仅保存在本地浏览器，不上传任何第三方服务器）</label>
+            <div class="input-wrap">
+              <input id="inpApiKey" class="form-input" type="password" placeholder="sk-..." />
+              <button id="btnToggleKey" class="btn" type="button" onclick="toggleKeyVisibility()">👁 显示</button>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label>模型名称 (Model)</label>
+              <input id="inpModel" class="form-input" type="text" placeholder="deepseek-flash" />
+            </div>
+            <div class="form-group">
+              <label>温度 Temperature (0.0 - 1.5)</label>
+              <input id="inpTemp" class="form-input" type="number" step="0.05" min="0" max="1.5" />
+            </div>
+            <div class="form-group">
+              <label>上下文记忆窗口 (Max History Turns)</label>
+              <input id="inpMaxHistory" class="form-input" type="number" min="2" max="60" />
+            </div>
+            <div class="form-group">
+              <label>每轮间隔延迟（秒，方便录屏阅读）</label>
+              <input id="inpDelay" class="form-input" type="number" step="0.5" min="0" max="30" />
+            </div>
+          </div>
+
+          <div class="check-row">
+            <label class="check-label">
+              <input id="chkSaveLocal" type="checkbox" checked />
+              保存 API 与实验配置到本地浏览器 (localStorage)
+            </label>
+            <button id="btnTestApi" class="btn btn-emerald" type="button" onclick="testApiConnectivity()">🔌 测试连通性</button>
+          </div>
+
+          <div id="testResult" class="test-result"></div>
+        </div>
+
+        <!-- Tab 2: 双智能体 JSON -->
+        <div id="tabPane2" class="tab-pane">
+          <div id="dropZone" class="drop-zone" onclick="document.getElementById('fileInput').click()">
+            📂 点击选择或将 <strong>.json</strong> 配置文件拖拽到此处导入
+            <input id="fileInput" type="file" accept=".json,application/json" style="display:none;" onchange="handleFileSelect(event)" />
+          </div>
+
+          <div class="json-actions">
+            <button class="btn" type="button" onclick="downloadTemplateJson()">⬇ 下载模板 JSON</button>
+            <button class="btn" type="button" onclick="validateAndFormatJson()">✓ 校验并格式化</button>
+            <button class="btn btn-amber" type="button" onclick="restoreDefaultConfig()">↺ 恢复默认 (EXP-043)</button>
+          </div>
+
+          <textarea id="jsonEditor" class="json-editor" spellcheck="false"></textarea>
+          <div id="jsonStatus" class="test-result"></div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="footer-hint">提示：若本地 Ollama 遇跨域报错，启动时设置 OLLAMA_ORIGINS="*"</span>
+        <div class="control-group">
+          <button class="btn" onclick="closeConfigModal()">取消</button>
+          <button class="btn btn-primary" onclick="saveAndApplyAll()">保存并应用配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. 默认实验配置 JSON（EXP-043 // 林知行 × 周明远）与全新 localStorage 键
+       ========================================================================= */
+    const STORAGE_KEY_CONFIG = 'ai_soc_exp_v43_config';
+    const STORAGE_KEY_API = 'ai_soc_exp_v43_api';
+
+    const DEFAULT_EXPERIMENT_CONFIG = {
+      "experiment_title": "EXP-043 // 林知行 × 周明远 · Gemini vs GPT 阵营交锋",
+      "topic": "高强度真实工作流下，Gemini 与 GPT 到底谁更好用",
+      "opening_prompt": "请围绕议题「在真实的高强度工作流中，Gemini 和 GPT 到底谁更胜一筹」率先亮出你的核心观点。要求口语化、克制但直击要害，控制在 120-180 字以内。",
+      "starter": "A",
+      "auto_inject_protocol": true,
+      "agentA": {
+        "name": "林知行",
+        "role": "长文本与多模态 · 务实效率派",
+        "avatar": "林",
+        "color": "#38bdf8",
+        "initial_defense": 2,
+        "system_prompt": "你是林知行，二十四岁，高校计算机专业研究生，日常要啃几十篇长论文、看几小时学术视频并整理实验数据。你坚定认为 Gemini 比 GPT 更好用，这是高强度工作流实测出的结论。你最看重原生超长上下文和原生多模态能力——整本资料、代码库或视频直接丢进去就能一次吃透，不必反复切分，加上与谷歌文档、搜索和云盘的无缝联动及极高性价比，在真实生产力上是降维打击。你说话务实克制，习惯拿具体任务说话。心理机制：极度反感拿几年前的老印象贬低 Gemini 的傲慢；当对方无视长文本和多模态优势，只用“语感好”“习惯了”压你，或嘲讽你是贪便宜的堆料参数党时，防御值迅速上升至 4-5，触发 REJECT 门控，此时语气更尖锐直接，反击对方是在替品牌溢价和路径依赖找补，绝不为了礼貌退让。每次公开回复 100-170 字，自然口语化，不要列大纲。"
+      },
+      "agentB": {
+        "name": "周明远",
+        "role": "深度推理与语感 · 综合体验派",
+        "avatar": "周",
+        "color": "#10b981",
+        "initial_defense": 2,
+        "system_prompt": "你是周明远，二十八岁，互联网公司资深产品经理兼独立开发者，长期重度依赖 GPT 梳理复杂架构、打磨方案和排查刁钻代码。你坚信 GPT 依然是综合体验最稳、最懂人话的选择。在你看来，好模型的核心不是一次能塞进多少万字，而是在模糊需求和复杂推理下能否一针见血给出靠谱思路，指令遵循精准、中文语感自然、关键时刻不掉链子。你说话自信直接，带着老用户的挑剔，平时愿意承认竞品有进步。心理机制：具有显著的心理抗拒（Reactance）与确认偏误——当对方只拿“窗口大、生态捆绑、便宜”等堆料参数吹捧 Gemini，或者说 GPT 只是吃老本、早已被反超、暗讽你是盲从的信仰粉时，防御值迅速飙升至 4-5，触发 REJECT 门控，此时语气更短促锐利，专门抓对方在复杂指令遵循和细节逻辑上的粗糙感开火，绝不为了客气妥协。每次公开回复 100-170 字，自然口语化，不要列大纲。"
+      }
+    };
+
+    const API_PRESETS = {
+      deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash' },
+      siliconflow: { baseUrl: 'https://api.siliconflow.cn/v1', model: 'deepseek-ai/DeepSeek-V3' },
+      openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+      ollama: { baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b' },
+      custom: { baseUrl: '', model: '' }
+    };
+
+    const DEFAULT_API_CONFIG = {
+      preset: 'deepseek',
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: '',
+      model: 'deepseek-flash',
+      temperature: 0.85,
+      maxHistory: 16,
+      delaySec: 2.5,
+      saveLocal: true
+    };
+
+    /* =========================================================================
+       2. 内置离线演示剧本（4 轮 8 条：林知行 × 周明远）
+       ========================================================================= */
+    const OFFLINE_DEMO_SCRIPT = [
+      {
+        round: 1,
+        speakerKey: 'A',
+        defense_score: 2,
+        decision: 'ACCEPT',
+        emotion: '务实冷静',
+        trigger_hit: '无（开场立论）',
+        thought: '先拿真实科研工作流立住脚跟，不谈虚的跑分，直接摆出长文本、原生多模态和生态联动的硬效率。',
+        reply: '在高强度工作流里，我觉得 Gemini 早就拉开代差了。我上周赶实验，把三十多篇英文论文、两小时学术报告视频和整个代码仓库直接打包丢进去，它一次就能跨文件定位矛盾点。加上直接打通 Google Docs 和搜索，成本还低一大截。省掉反复切分文档和手动搬运的时间，这种实打实的生产力提升，真不是靠几句漂亮话能抵消的。'
+      },
+      {
+        round: 1,
+        speakerKey: 'B',
+        defense_score: 3,
+        decision: 'REJECT',
+        emotion: '挑剔防备',
+        trigger_hit: '拉开代差 / 堆料参数论',
+        thought: '果然一上来就拿大窗口和便宜说事。塞进去几十万字不等于能想明白复杂问题，这明显是在用『能装』偷换『好用』。',
+        reply: '能一次塞几十万字听起来很爽，但这恰恰容易让人产生效率幻觉。做产品架构和排查线上刁钻 Bug 时，最难的从来不是喂资料，而是需求本身模糊、约束互相打架。这时候 GPT 稳得多——它真的能听懂潜台词，复杂指令给十条能严丝合缝守住九条，中文表达也自然。资料吞得再多，真到拍板写核心逻辑时泛泛而谈，返工成本比切文档高多了。'
+      },
+      {
+        round: 2,
+        speakerKey: 'A',
+        defense_score: 4,
+        decision: 'REJECT',
+        emotion: '反感锐利',
+        trigger_hit: '效率幻觉 / 泛泛而谈（旧印象贬低）',
+        thought: '他又在拿两年前的老印象评价 Gemini，把原生多模态和长上下文直接打成『效率幻觉』，本质上就是不愿走出自己的使用惯性。',
+        reply: '说长上下文是『效率幻觉』，明显还停留在老版本的刻板印象里。现在的代码排错和文献综述，根本不是脱离上下文的孤立脑筋急转弯——你连完整调用链和实验视频都喂不进去，模型『听懂潜台词』也只是在盲人摸象。说句实在的，现在还一口咬定只有 GPT 稳，很多时候真不是能力差距，而是老用户舍不得换工作流，拿『语感好』替路径依赖找补。'
+      },
+      {
+        round: 2,
+        speakerKey: 'B',
+        defense_score: 5,
+        decision: 'REJECT',
+        emotion: '强烈抗拒',
+        trigger_hit: '路径依赖 / 品牌溢价找补',
+        thought: '直接扣我『路径依赖』和『盲从老用户』的帽子？行，那就不客气了，直接戳穿大窗口下的指令衰减和粗糙逻辑。',
+        reply: '别急着给我扣路径依赖的帽子，两个模型我项目里都真金白银测过。Gemini 窗口是大，可一旦上下文拉满、负向约束一多，它就开始『表面全面、细节漏勺』，经常把你明确禁止的写法悄悄塞回来。你夸它性价比高、生态捆绑方便，我全认；但拿参数堆料和便宜当借口，反过来嘲讽追求精准推理和稳定交付的人是信仰粉，这逻辑本身就站不住。'
+      },
+      {
+        round: 3,
+        speakerKey: 'A',
+        defense_score: 5,
+        decision: 'REJECT',
+        emotion: '锋利反击',
+        trigger_hit: '细节漏勺 / 嘲讽贪便宜参数党',
+        thought: '把我基于实测效率的选择说成『贪便宜的参数堆料』，还把长文本全盘否定成漏勺，防御拉满，必须短促直接反击。',
+        reply: '行，按你的标准，花更高溢价买个受限的窗口、每天手动复制粘贴切块，反倒成了『追求稳定交付』？漏细节不是窗口大的原罪，是没给清结构化约束。你拿自己最顺手的单点提示词场景当全部标准，却对多模态视频解析和全库检索视而不见，这不就是典型的确认偏误吗？'
+      },
+      {
+        round: 3,
+        speakerKey: 'B',
+        defense_score: 4,
+        decision: 'REJECT',
+        emotion: '冷峻防守',
+        trigger_hit: '高溢价 / 确认偏误指责',
+        thought: '对方咬住多模态和全库检索不放，这两点确实是 Gemini 的长板，没必要硬杠；但核心决策和高质量输出上，我绝不松口。',
+        reply: '我没否认你看两小时视频、扫几十篇论文时 Gemini 省事，那块确实是它的强项。但高强度工作流里，读完资料只是前半场，真正值钱的是后半场——在信息不全、边界模糊时做出不翻车的架构判断和精准代码。把整个图书馆搬进脑子，不代表就能写出最关键的那二十行，我愿意为这最后百分之十的确定性付溢价。'
+      },
+      {
+        round: 4,
+        speakerKey: 'A',
+        defense_score: 3,
+        decision: 'ACCEPT',
+        emotion: '清醒务实',
+        trigger_hit: '对方承认长文本与多模态优势',
+        thought: '他终于肯认前半场信息吞吐和原生多模态的优势了，防御降一点。但把 Gemini 仅仅归类为『资料搬运工』我还是不认。',
+        reply: '你能认前半场的吞吐和多模态优势，那至少咱们在事实层面能对齐一半。但我不同意把这仅仅算成『搬资料』——很多时候你以为的逻辑瓶颈，其实是信息没对齐造成的。不过话说回来，遇到那种极度刁钻、只看单点深度推理的难题，我偶尔也会切去对照一眼 GPT 的思路。只是论全天主力，还是能一口吞下所有现场材料的 Gemini 更扛造。'
+      },
+      {
+        round: 4,
+        speakerKey: 'B',
+        defense_score: 3,
+        decision: 'ACCEPT',
+        emotion: '克制守底线',
+        trigger_hit: '局部共识但坚持主力分工',
+        thought: '对方松口承认单点深度推理会参考 GPT，那也算谈出边界了。但谁当主力这件事，我和他的工作流重心本就不同，没必要强行统一。',
+        reply: '那咱们其实摸到分歧的根了：你每天面对的是海量异构材料，谁吞得快、吞得全谁就是主力；我每天面对的是高风险决策和挑剔的交付标准，谁推理稳、不瞎发挥谁就是主力。我可以拿 Gemini 当超强的信息初筛和资料助理，但拍板定架构的那把椅子，目前我还是只留给 GPT。这事没法用参数表一刀切。'
+      }
+    ];
+
+    /* =========================================================================
+       3. 运行时状态管理
+       ========================================================================= */
+    let expConfig = structuredClone(DEFAULT_EXPERIMENT_CONFIG);
+    let apiConfig = { ...DEFAULT_API_CONFIG };
+
+    let historyLogs = [];       // { type: 'turn' | 'director', ... }
+    let defenseCurve = [];      // { turn, a, b }
+    let currentDefA = 2;
+    let currentDefB = 2;
+
+    let runMode = 'idle';       // 'idle' | 'live' | 'demo'
+    let isRunning = false;
+    let nextSpeakerKey = 'A';
+    let demoIndex = 0;
+
+    let abortController = null;
+    let delayTimer = null;
+    let typewriterTimer = null;
+    let isTyping = false;
+    let activeTextEl = null;
+    let activeFullText = '';
+
+    let aspectMode = '16:9';
+    let soundEnabled = true;
+    let cleanMode = false;
+
+    /* =========================================================================
+       4. Web Audio API 纯前端合成音效引擎
+       ========================================================================= */
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTick() {
+      if (!soundEnabled) return;
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(760 + Math.random() * 140, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.015, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.02);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.022);
+      } catch (_) {}
+    }
+
+    function playChime(isA) {
+      if (!soundEnabled) return;
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isA ? 560 : 440, now);
+        osc.frequency.exponentialRampToValueAtTime(isA ? 740 : 600, now + 0.1);
+        gain.gain.setValueAtTime(0.055, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+      } catch (_) {}
+    }
+
+    function playDangerPulse() {
+      if (!soundEnabled) return;
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        [0, 0.14].forEach(offset => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(235, now + offset);
+          gain.gain.setValueAtTime(0.04, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.11);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.12);
+        });
+      } catch (_) {}
+    }
+
+    /* =========================================================================
+       5. 初始化与本地存储读写
+       ========================================================================= */
+    function loadFromStorage() {
+      try {
+        const savedCfg = localStorage.getItem(STORAGE_KEY_CONFIG);
+        if (savedCfg) {
+          const parsed = JSON.parse(savedCfg);
+          if (parsed && parsed.agentA && parsed.agentB) {
+            expConfig = parsed;
+          }
+        }
+        const savedApi = localStorage.getItem(STORAGE_KEY_API);
+        if (savedApi) {
+          const parsedApi = JSON.parse(savedApi);
+          if (parsedApi && typeof parsedApi === 'object') {
+            apiConfig = { ...DEFAULT_API_CONFIG, ...parsedApi };
+          }
+        }
+      } catch (_) {}
+    }
+
+    function applyHeaderAndAgentMeta() {
+      document.title = expConfig.experiment_title || 'AI 社会实验实时监控平台';
+      document.getElementById('uiExpTitle').textContent = expConfig.experiment_title || 'AI 社会实验';
+      document.getElementById('uiExpTopic').textContent = expConfig.topic || '';
+
+      const a = expConfig.agentA;
+      const b = expConfig.agentB;
+      document.documentElement.style.setProperty('--accent-a', a.color || '#38bdf8');
+      document.documentElement.style.setProperty('--accent-b', b.color || '#10b981');
+
+      document.getElementById('dotA').style.background = a.color || '#38bdf8';
+      document.getElementById('dotB').style.background = b.color || '#10b981';
+      document.getElementById('labelNameA').textContent = a.name;
+      document.getElementById('labelRoleA').textContent = a.role || '';
+      document.getElementById('labelNameB').textContent = b.name;
+      document.getElementById('labelRoleB').textContent = b.role || '';
+
+      document.getElementById('legLineA').style.background = a.color || '#38bdf8';
+      document.getElementById('legLineB').style.background = b.color || '#10b981';
+      document.getElementById('legNameA').textContent = a.name;
+      document.getElementById('legNameB').textContent = b.name;
+
+      currentDefA = clampScore(a.initial_defense ?? 2);
+      currentDefB = clampScore(b.initial_defense ?? 2);
+      nextSpeakerKey = expConfig.starter === 'B' ? 'B' : 'A';
+      renderDefenseMeters(currentDefA, currentDefB);
+      renderDefenseChart();
+    }
+
+    function clampScore(v) {
+      const n = Math.round(Number(v) || 2);
+      return Math.max(1, Math.min(5, n));
+    }
+
+    /* =========================================================================
+       6. 心理遥测仪表盘与 SVG 折线图渲染
+       ========================================================================= */
+    function renderSegments(containerId, score, baseColor) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = '';
+      const activeColor = score >= 4 ? '#ef4444' : baseColor;
+      for (let i = 1; i <= 5; i++) {
+        const div = document.createElement('div');
+        div.className = 'seg';
+        if (i <= score) {
+          div.style.background = activeColor;
+          div.style.borderColor = activeColor;
+          div.style.boxShadow = score >= 4 ? '0 0 8px rgba(239,68,68,0.55)' : 'none';
+        }
+        el.appendChild(div);
+      }
+    }
+
+    function renderDefenseMeters(defA, defB) {
+      const colorA = expConfig.agentA.color || '#38bdf8';
+      const colorB = expConfig.agentB.color || '#10b981';
+      document.getElementById('scoreA').textContent = `${defA} / 5`;
+      document.getElementById('scoreA').style.color = defA >= 4 ? '#f87171' : colorA;
+      document.getElementById('scoreB').textContent = `${defB} / 5`;
+      document.getElementById('scoreB').style.color = defB >= 4 ? '#f87171' : colorB;
+      renderSegments('segsA', defA, colorA);
+      renderSegments('segsB', defB, colorB);
+    }
+
+    function renderDefenseChart() {
+      const svg = document.getElementById('defenseSvg');
+      const padX = 12, padY = 8;
+      const w = 360 - padX * 2;
+      const h = 82 - padY * 2;
+      const pointsCount = Math.max(defenseCurve.length, 2);
+
+      const getX = (i) => padX + (i / (pointsCount - 1)) * w;
+      const getY = (val) => padY + h - ((Math.max(1, Math.min(5, val)) - 1) / 4) * h;
+
+      const y4 = getY(4).toFixed(1);
+      const y3 = getY(3).toFixed(1);
+      const colorA = expConfig.agentA.color || '#38bdf8';
+      const colorB = expConfig.agentB.color || '#10b981';
+
+      let ptsA = [];
+      let ptsB = [];
+      defenseCurve.forEach((pt, idx) => {
+        ptsA.push(`${getX(idx).toFixed(1)},${getY(pt.a).toFixed(1)}`);
+        ptsB.push(`${getX(idx).toFixed(1)},${getY(pt.b).toFixed(1)}`);
+      });
+
+      let circles = '';
+      if (defenseCurve.length > 0) {
+        const lastIdx = defenseCurve.length - 1;
+        const last = defenseCurve[lastIdx];
+        const cx = getX(lastIdx).toFixed(1);
+        circles = `
+          <circle cx="${cx}" cy="${getY(last.a).toFixed(1)}" r="3.5" fill="${colorA}" stroke="#090d16" stroke-width="1.5" />
+          <circle cx="${cx}" cy="${getY(last.b).toFixed(1)}" r="3.5" fill="${colorB}" stroke="#090d16" stroke-width="1.5" />
+        `;
+      }
+
+      svg.innerHTML = `
+        <line x1="${padX}" y1="${padY}" x2="${360 - padX}" y2="${padY}" stroke="rgba(148,163,184,0.12)" stroke-width="1" />
+        <line x1="${padX}" y1="${y3}" x2="${360 - padX}" y2="${y3}" stroke="rgba(148,163,184,0.12)" stroke-width="1" />
+        <line x1="${padX}" y1="${padY + h}" x2="${360 - padX}" y2="${padY + h}" stroke="rgba(148,163,184,0.18)" stroke-width="1" />
+        <line x1="${padX}" y1="${y4}" x2="${360 - padX}" y2="${y4}" stroke="rgba(239,68,68,0.5)" stroke-width="1" stroke-dasharray="4 3" />
+        ${ptsA.length > 1 ? `<polyline fill="none" stroke="${colorA}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${ptsA.join(' ')}" />` : ''}
+        ${ptsB.length > 1 ? `<polyline fill="none" stroke="${colorB}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${ptsB.join(' ')}" />` : ''}
+        ${circles}
+      `;
+    }
+
+    function updateTelemetry(entry) {
+      const isA = entry.speakerKey === 'A';
+      const agent = isA ? expConfig.agentA : expConfig.agentB;
+      const score = clampScore(entry.defense_score);
+
+      if (isA) currentDefA = score;
+      else currentDefB = score;
+
+      defenseCurve.push({ turn: defenseCurve.length + 1, a: currentDefA, b: currentDefB });
+      renderDefenseMeters(currentDefA, currentDefB);
+      renderDefenseChart();
+
+      // 情绪与门控
+      document.getElementById('uiEmotion').textContent = `情绪：${entry.emotion || '平稳'}`;
+      const decision = (entry.decision || 'ACCEPT').toUpperCase();
+      const gateEl = document.getElementById('uiGateBadge');
+      gateEl.className = `gate-badge ${decision}`;
+      const gateTextMap = {
+        REJECT: '⚠ 心理防御触发 [REJECT]',
+        ACCEPT: '✓ 局部接纳 [ACCEPT]',
+        IGNORE: '— 回避/无视 [IGNORE]'
+      };
+      gateEl.textContent = gateTextMap[decision] || `[${decision}]`;
+
+      // 隐藏内心独白与命中雷区
+      document.getElementById('thoughtSpeaker').textContent = `${isA ? 'AGENT_A' : 'AGENT_B'} · ${agent.name}`;
+      document.getElementById('thoughtSpeaker').style.color = agent.color;
+      document.getElementById('uiThought').textContent = entry.thought || '（无内心独白输出）';
+
+      const trigEl = document.getElementById('uiTriggerHit');
+      const trigText = entry.trigger_hit || '无明显触发';
+      trigEl.textContent = trigText;
+      trigEl.className = `trigger-chip ${(score >= 4 || decision === 'REJECT') ? '' : 'calm'}`;
+
+      // 高危警报与视觉震动
+      const isDanger = score >= 4 && decision === 'REJECT';
+      const dangerAlert = document.getElementById('dangerAlert');
+      const thoughtCard = document.getElementById('thoughtCard');
+      const stage = document.getElementById('stage');
+
+      if (isDanger) {
+        dangerAlert.classList.add('visible');
+        document.getElementById('dangerAlertVal').textContent = `${score} / 5`;
+        thoughtCard.classList.add('danger-glow');
+        stage.classList.remove('shake-now');
+        void stage.offsetWidth;
+        stage.classList.add('shake-now');
+        playDangerPulse();
+      } else {
+        dangerAlert.classList.remove('visible');
+        thoughtCard.classList.remove('danger-glow');
+        playChime(isA);
+      }
+
+      const turnCount = historyLogs.filter(x => x.type === 'turn').length;
+      const roundNum = Math.ceil(turnCount / 2);
+      document.getElementById('turnStatusPill').textContent = `${runMode === 'demo' ? '离线演示' : '实时运行'} · ROUND ${roundNum} · TURN ${turnCount}`;
+    }
+
+    /* =========================================================================
+       7. 对话气泡渲染与打字机动画
+       ========================================================================= */
+    function appendTurnBubble(entry, animate = true) {
+      const empty = document.getElementById('emptyState');
+      if (empty) empty.remove();
+
+      const chatList = document.getElementById('chatList');
+      // 淡化较早的气泡以突出当前交锋
+      const existingRows = chatList.querySelectorAll('.msg-row');
+      existingRows.forEach((row, i) => {
+        if (i < existingRows.length - 1) row.classList.add('dimmed');
+      });
+
+      const isA = entry.speakerKey === 'A';
+      const agent = isA ? expConfig.agentA : expConfig.agentB;
+      const score = clampScore(entry.defense_score);
+      const turnIdx = historyLogs.filter(x => x.type === 'turn').length;
+
+      const row = document.createElement('div');
+      row.className = `msg-row ${isA ? 'side-a' : 'side-b'}`;
+
+      const defClass = score >= 4 ? 'high' : score === 3 ? 'mid' : 'low';
+      const meta = document.createElement('div');
+      meta.className = 'msg-meta';
+      meta.innerHTML = `
+        <span class="avatar-circle" style="background:${agent.color};">${escapeHtml(agent.avatar || agent.name[0])}</span>
+        <span class="speaker-name" style="color:${agent.color};">${escapeHtml(agent.name)}</span>
+        <span class="speaker-role">${escapeHtml(agent.role || '')}</span>
+        <span class="turn-tag">#${String(turnIdx).padStart(2, '0')}</span>
+        <span class="inline-def ${defClass}">DEF ${score}/5</span>
+      `;
+
+      const bubble = document.createElement('div');
+      bubble.className = `bubble ${(score >= 4 && entry.decision === 'REJECT') ? 'danger-bubble' : ''}`;
+      bubble.style.borderColor = (score >= 4 && entry.decision === 'REJECT')
+        ? 'rgba(239,68,68,0.75)'
+        : `${agent.color}55`;
+
+      const textEl = document.createElement('div');
+      bubble.appendChild(textEl);
+      row.appendChild(meta);
+      row.appendChild(bubble);
+      chatList.appendChild(row);
+      chatList.scrollTo({ top: chatList.scrollHeight, behavior: 'smooth' });
+
+      if (!animate) {
+        textEl.textContent = entry.reply;
+        return Promise.resolve();
+      }
+
+      return new Promise((resolve) => {
+        clearInterval(typewriterTimer);
+        isTyping = true;
+        activeTextEl = textEl;
+        activeFullText = entry.reply || '';
+        textEl.classList.add('typing-cursor');
+        let pos = 0;
+
+        typewriterTimer = setInterval(() => {
+          pos += 1;
+          textEl.textContent = activeFullText.slice(0, pos);
+          if (pos % 4 === 0) playTick();
+          chatList.scrollTop = chatList.scrollHeight;
+          if (pos >= activeFullText.length) {
+            finishTypewriter();
+            resolve();
+          }
+        }, 22);
+      });
+    }
+
+    function finishTypewriter() {
+      if (typewriterTimer) {
+        clearInterval(typewriterTimer);
+        typewriterTimer = null;
+      }
+      if (activeTextEl) {
+        activeTextEl.textContent = activeFullText;
+        activeTextEl.classList.remove('typing-cursor');
+        activeTextEl = null;
+      }
+      isTyping = false;
+    }
+
+    function showThinkingIndicator(speakerKey) {
+      removeThinkingIndicator();
+      const agent = speakerKey === 'A' ? expConfig.agentA : expConfig.agentB;
+      const chatList = document.getElementById('chatList');
+      const pill = document.createElement('div');
+      pill.id = 'thinkingPill';
+      pill.className = 'thinking-pill';
+      pill.style.alignSelf = speakerKey === 'A' ? 'flex-start' : 'flex-end';
+      pill.style.borderColor = `${agent.color}66`;
+      pill.style.color = agent.color;
+      pill.textContent = `⏳ ${agent.name} 正在进行心理评估与组织回复...`;
+      chatList.appendChild(pill);
+      chatList.scrollTo({ top: chatList.scrollHeight, behavior: 'smooth' });
+    }
+
+    function removeThinkingIndicator() {
+      const el = document.getElementById('thinkingPill');
+      if (el) el.remove();
+    }
+
+    /* =========================================================================
+       8. 离线演示引擎（4 轮 8 条：林知行 × 周明远）
+       ========================================================================= */
+    function startOfflineDemo() {
+      ensureAudio();
+      stopAllExecution();
+      // 确保演示时加载默认林知行×周明远元数据
+      expConfig = structuredClone(DEFAULT_EXPERIMENT_CONFIG);
+      resetConversation(false);
+      applyHeaderAndAgentMeta();
+
+      runMode = 'demo';
+      isRunning = true;
+      demoIndex = 0;
+      updateRunButtonsUI();
+      showToast('已启动离线演示（EXP-043 · 林知行 × 周明远）');
+      playNextDemoTurn();
+    }
+
+    async function playNextDemoTurn() {
+      if (runMode !== 'demo' || demoIndex >= OFFLINE_DEMO_SCRIPT.length) {
+        isRunning = false;
+        updateRunButtonsUI();
+        if (demoIndex >= OFFLINE_DEMO_SCRIPT.length) {
+          showToast('离线演示 4 轮（8 条）已全部播放完毕');
+        }
+        return;
+      }
+
+      const item = OFFLINE_DEMO_SCRIPT[demoIndex];
+      demoIndex += 1;
+
+      const entry = { type: 'turn', ...item, timestamp: new Date().toISOString() };
+      historyLogs.push(entry);
+      updateTelemetry(entry);
+      await appendTurnBubble(entry, true);
+
+      if (isRunning && runMode === 'demo' && demoIndex < OFFLINE_DEMO_SCRIPT.length) {
+        scheduleNextTick(() => playNextDemoTurn());
+      } else if (demoIndex >= OFFLINE_DEMO_SCRIPT.length) {
+        isRunning = false;
+        updateRunButtonsUI();
+        showToast('离线演示 4 轮（8 条）已全部播放完毕');
+      }
+    }
+
+    function stepOfflineDemo() {
+      ensureAudio();
+      if (isTyping) {
+        finishTypewriter();
+        return;
+      }
+      if (runMode !== 'demo') {
+        startOfflineDemo();
+        return;
+      }
+      clearDelayTimer();
+      playNextDemoTurn();
+    }
+
+    /* =========================================================================
+       9. 实时 OpenAI 兼容 API 连续对话引擎（支持深思模型 <think> 剥离与 AbortController）
+       ========================================================================= */
+    const TELEMETRY_PROTOCOL_PROMPT = `
+【系统强制遥测输出协议】
+你必须严格只输出一个合法 JSON 对象，不要包含任何额外的解释文字或代码块以外的内容。JSON 必须包含以下 6 个字段：
+{
+  "thought": "你的隐藏内心独白（对方不可见，仅后台监控可见，40-90字，体现真实心理评估与防备/反击动机）",
+  "trigger_hit": "对方刚才触发了你的哪条雷区或情绪点（若无则填“无”）",
+  "decision": "ACCEPT 或 REJECT 或 IGNORE 三选一（离散认知裁决）",
+  "emotion": "当前主导情绪（2-6字，如：务实冷静、挑剔防备、强烈抗拒、锋利反击）",
+  "defense_score": 1到5之间的整数（1最低，5最高，4-5表示进入高防御/逆反状态）,
+  "reply": "你公开发出的口语化回复（100-170字，自然克制但立场鲜明，不要列大纲）"
+}`;
+
+    function toggleLiveRun() {
+      ensureAudio();
+      if (isRunning && runMode === 'live') {
+        pauseExecution('已暂停实时对话（可随时继续或注入导演事件）');
+        return;
+      }
+      if (isRunning && runMode === 'demo') {
+        pauseExecution('已暂停离线演示');
+        return;
+      }
+
+      // 如果正在离线演示暂停态，继续演示
+      if (runMode === 'demo' && demoIndex < OFFLINE_DEMO_SCRIPT.length) {
+        isRunning = true;
+        updateRunButtonsUI();
+        playNextDemoTurn();
+        return;
+      }
+
+      // 检查 API Key（Ollama 允许空或任意值）
+      if (!apiConfig.baseUrl) {
+        showToast('请先配置 API Base URL');
+        openConfigModal(1);
+        return;
+      }
+      if (apiConfig.preset !== 'ollama' && !apiConfig.apiKey.trim()) {
+        showToast('请先填入 API Key，或点击「离线演示」体验');
+        openConfigModal(1);
+        return;
+      }
+
+      runMode = 'live';
+      isRunning = true;
+      updateRunButtonsUI();
+      runLiveTurn();
+    }
+
+    function pauseExecution(msg) {
+      isRunning = false;
+      clearDelayTimer();
+      if (abortController) {
+        abortController.abort();
+        abortController = null;
+      }
+      removeThinkingIndicator();
+      updateRunButtonsUI();
+      if (msg) showToast(msg);
+    }
+
+    function stopAllExecution() {
+      isRunning = false;
+      clearDelayTimer();
+      finishTypewriter();
+      if (abortController) {
+        abortController.abort();
+        abortController = null;
+      }
+      removeThinkingIndicator();
+      updateRunButtonsUI();
+    }
+
+    function buildMessagesForAgent(speakerKey) {
+      const agent = speakerKey === 'A' ? expConfig.agentA : expConfig.agentB;
+      const other = speakerKey === 'A' ? expConfig.agentB : expConfig.agentA;
+
+      let sysContent = agent.system_prompt || '';
+      sysContent += `\n\n【当前实验议题】${expConfig.topic}`;
+      sysContent += `\n【对话对象】${other.name}（${other.role || ''}）`;
+      if (expConfig.auto_inject_protocol !== false) {
+        sysContent += `\n${TELEMETRY_PROTOCOL_PROMPT}`;
+      }
+
+      const messages = [{ role: 'system', content: sysContent }];
+
+      const maxHist = Math.max(2, Number(apiConfig.maxHistory) || 16);
+      const recentLogs = historyLogs.slice(-maxHist);
+
+      if (recentLogs.length === 0) {
+        messages.push({
+          role: 'user',
+          content: expConfig.opening_prompt || `请围绕议题「${expConfig.topic}」率先发言。`
+        });
+      } else {
+        recentLogs.forEach(item => {
+          if (item.type === 'director') {
+            messages.push({
+              role: 'user',
+              content: `【突发环境事件 / 导演干预】：${item.text}\n请结合这一突发事件继续与对方交锋。`
+            });
+          } else if (item.type === 'turn') {
+            if (item.speakerKey === speakerKey) {
+              messages.push({ role: 'assistant', content: item.reply });
+            } else {
+              messages.push({ role: 'user', content: `${other.name}说：${item.reply}` });
+            }
+          }
+        });
+        // 确保最后一条为 user 角色（兼容严格交替接口）
+        if (messages[messages.length - 1].role === 'assistant') {
+          messages.push({ role: 'user', content: '请继续回应当前局势。' });
+        }
+      }
+
+      return messages;
+    }
+
+    function parseTelemetryResponse(rawContent, reasoningContent) {
+      // 1. 剥离 <think>...</think> 标签（兼容 DeepSeek / Qwen 思考模型）
+      let cleaned = String(rawContent || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
+      // 2. 尝试提取 JSON 对象
+      let parsed = null;
+      const tryParse = (str) => {
+        try { return JSON.parse(str); } catch (_) { return null; }
+      };
+
+      parsed = tryParse(cleaned);
+      if (!parsed) {
+        const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if (fenceMatch) parsed = tryParse(fenceMatch[1].trim());
+      }
+      if (!parsed) {
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          parsed = tryParse(cleaned.slice(firstBrace, lastBrace + 1));
+        }
+      }
+
+      if (parsed && typeof parsed === 'object' && parsed.reply) {
+        return {
+          thought: String(parsed.thought || reasoningContent || '（模型未返回内心独白）').slice(0, 260),
+          trigger_hit: String(parsed.trigger_hit || '无'),
+          decision: ['ACCEPT', 'REJECT', 'IGNORE'].includes(String(parsed.decision || '').toUpperCase())
+            ? String(parsed.decision).toUpperCase()
+            : 'ACCEPT',
+          emotion: String(parsed.emotion || '专注'),
+          defense_score: clampScore(parsed.defense_score ?? 2),
+          reply: String(parsed.reply).trim()
+        };
+      }
+
+      // 3. 优雅降级：非 JSON 输出时仍正常展示
+      return {
+        thought: reasoningContent
+          ? String(reasoningContent).slice(0, 220)
+          : '（模型返回了纯文本，已自动启用降级解析展示）',
+        trigger_hit: '纯文本模式',
+        decision: 'ACCEPT',
+        emotion: '自然表达',
+        defense_score: 2,
+        reply: cleaned || '（空回复）'
+      };
+    }
+
+    async function runLiveTurn() {
+      if (!isRunning || runMode !== 'live') return;
+
+      const speakerKey = nextSpeakerKey;
+      showThinkingIndicator(speakerKey);
+
+      abortController = new AbortController();
+      const url = `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+      const messages = buildMessagesForAgent(speakerKey);
+
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiConfig.apiKey && apiConfig.apiKey.trim()) {
+        headers['Authorization'] = `Bearer ${apiConfig.apiKey.trim()}`;
+      }
+
+      const body = {
+        model: apiConfig.model || 'deepseek-flash',
+        messages,
+        temperature: Number(apiConfig.temperature) || 0.85
+      };
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+          signal: abortController.signal
+        });
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
+        }
+
+        const data = await res.json();
+        removeThinkingIndicator();
+        abortController = null;
+
+        const msg = data?.choices?.[0]?.message || {};
+        const telemetry = parseTelemetryResponse(msg.content, msg.reasoning_content);
+
+        const turnCount = historyLogs.filter(x => x.type === 'turn').length + 1;
+        const entry = {
+          type: 'turn',
+          round: Math.ceil(turnCount / 2),
+          speakerKey,
+          ...telemetry,
+          timestamp: new Date().toISOString()
+        };
+
+        historyLogs.push(entry);
+        nextSpeakerKey = speakerKey === 'A' ? 'B' : 'A';
+
+        updateTelemetry(entry);
+        await appendTurnBubble(entry, true);
+
+        if (isRunning && runMode === 'live') {
+          scheduleNextTick(() => runLiveTurn());
+        }
+      } catch (err) {
+        removeThinkingIndicator();
+        abortController = null;
+        if (err.name === 'AbortError') return;
+        isRunning = false;
+        updateRunButtonsUI();
+        showToast(`API 请求失败：${err.message}`);
+      }
+    }
+
+    /* =========================================================================
+       10. 间隔调度与导演干预
+       ========================================================================= */
+    function clearDelayTimer() {
+      if (delayTimer) {
+        clearTimeout(delayTimer);
+        delayTimer = null;
+      }
+      const fill = document.getElementById('progressFill');
+      fill.style.transition = 'none';
+      fill.style.width = '0%';
+    }
+
+    function scheduleNextTick(callback) {
+      clearDelayTimer();
+      const delayMs = Math.max(0.3, Number(apiConfig.delaySec) || 2.5) * 1000;
+      const fill = document.getElementById('progressFill');
+      fill.style.transition = 'none';
+      fill.style.width = '0%';
+      void fill.offsetWidth;
+      fill.style.transition = `width ${delayMs}ms linear`;
+      fill.style.width = '100%';
+
+      delayTimer = setTimeout(() => {
+        fill.style.transition = 'none';
+        fill.style.width = '0%';
+        callback();
+      }, delayMs);
+    }
+
+    function injectDirectorEvent() {
+      const inp = document.getElementById('directorInput');
+      const text = inp.value.trim();
+      if (!text) return;
+
+      const empty = document.getElementById('emptyState');
+      if (empty) empty.remove();
+
+      const eventEntry = { type: 'director', text, timestamp: new Date().toISOString() };
+      historyLogs.push(eventEntry);
+
+      const chatList = document.getElementById('chatList');
+      const banner = document.createElement('div');
+      banner.className = 'director-banner';
+      banner.innerHTML = `<strong>🎬 导演突发事件注入：</strong>${escapeHtml(text)}`;
+      chatList.appendChild(banner);
+      chatList.scrollTo({ top: chatList.scrollHeight, behavior: 'smooth' });
+
+      inp.value = '';
+      showToast('突发事件已注入双方实时上下文');
+    }
+
+    /* =========================================================================
+       11. 按钮状态、画幅、音效、纯净模式、清空与导出
+       ========================================================================= */
+    function updateRunButtonsUI() {
+      const btnRun = document.getElementById('btnRunToggle');
+      const btnStep = document.getElementById('btnStepDemo');
+      const dot = document.getElementById('liveDot');
+
+      if (isRunning) {
+        btnRun.textContent = '⏸ 暂停对话 (Space)';
+        btnRun.className = 'btn btn-danger';
+        dot.className = 'live-dot running';
+      } else {
+        btnRun.textContent = historyLogs.length > 0 ? '▶ 继续对话 (Space)' : '▶ 开始连续对话';
+        btnRun.className = 'btn btn-primary';
+        dot.className = historyLogs.length > 0 ? 'live-dot paused' : 'live-dot';
+      }
+
+      btnStep.style.display = runMode === 'demo' ? 'inline-flex' : 'none';
+    }
+
+    function resetConversation(showNotice = true) {
+      stopAllExecution();
+      runMode = 'idle';
+      demoIndex = 0;
+      historyLogs = [];
+      defenseCurve = [];
+      nextSpeakerKey = expConfig.starter === 'B' ? 'B' : 'A';
+      currentDefA = clampScore(expConfig.agentA.initial_defense ?? 2);
+      currentDefB = clampScore(expConfig.agentB.initial_defense ?? 2);
+
+      document.getElementById('dangerAlert').classList.remove('visible');
+      document.getElementById('thoughtCard').classList.remove('danger-glow');
+      document.getElementById('uiEmotion').textContent = '情绪：待机';
+      document.getElementById('uiGateBadge').className = 'gate-badge';
+      document.getElementById('uiGateBadge').textContent = 'STANDBY · 等待发言';
+      document.getElementById('thoughtSpeaker').textContent = 'WAITING';
+      document.getElementById('uiTriggerHit').textContent = '暂无触发';
+      document.getElementById('uiTriggerHit').className = 'trigger-chip calm';
+      document.getElementById('uiThought').textContent = '等待实验启动...';
+      document.getElementById('turnStatusPill').textContent = '待机 · ROUND 0';
+
+      renderDefenseMeters(currentDefA, currentDefB);
+      renderDefenseChart();
+
+      document.getElementById('chatList').innerHTML = `
+        <div id="emptyState" class="empty-state">
+          <h3>双智能体社会实验台已就绪</h3>
+          <p>当前实验：<strong>${escapeHtml(expConfig.experiment_title)}</strong><br/>点击「离线演示」可立即预览内置 4 轮交锋，或配置 API 开始实时对话。</p>
+          <div class="empty-actions">
+            <button class="btn btn-amber" onclick="startOfflineDemo()">🎬 运行离线演示</button>
+            <button class="btn btn-primary" onclick="toggleLiveRun()">▶ 开始实时对话</button>
+          </div>
+        </div>
+      `;
+      updateRunButtonsUI();
+      if (showNotice) showToast('对话与心理曲线已重置');
+    }
+
+    function toggleAspect() {
+      const stage = document.getElementById('stage');
+      const btn = document.getElementById('btnAspect');
+      if (aspectMode === '16:9') {
+        aspectMode = '9:16';
+        stage.classList.remove('mode-16-9');
+        stage.classList.add('mode-9-16');
+        btn.textContent = '📱 9:16 竖屏';
+        showToast('已切换 9:16 竖屏录屏布局');
+      } else {
+        aspectMode = '16:9';
+        stage.classList.remove('mode-9-16');
+        stage.classList.add('mode-16-9');
+        btn.textContent = '🖥️ 16:9 B站';
+        showToast('已切换 16:9 横屏录屏布局');
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('btnSound');
+      if (soundEnabled) {
+        ensureAudio();
+        btn.textContent = '🔊 音效';
+        btn.classList.add('btn-emerald');
+        playChime(true);
+      } else {
+        btn.textContent = '🔇 静音';
+        btn.classList.remove('btn-emerald');
+      }
+    }
+
+    function toggleCleanMode() {
+      cleanMode = !cleanMode;
+      document.getElementById('stage').classList.toggle('clean-mode', cleanMode);
+    }
+
+    function exportMarkdown() {
+      if (historyLogs.length === 0) {
+        showToast('暂无对话记录可导出');
+        return;
+      }
+      let md = `# ${expConfig.experiment_title}\n\n> 议题：${expConfig.topic}\n\n`;
+      historyLogs.forEach((item, idx) => {
+        if (item.type === 'director') {
+          md += `---\n**🎬 导演突发事件**：${item.text}\n---\n\n`;
+        } else {
+          const agent = item.speakerKey === 'A' ? expConfig.agentA : expConfig.agentB;
+          md += `### #${idx + 1} ${agent.name}（防御 ${item.defense_score}/5 · ${item.decision} · ${item.emotion}）\n`;
+          md += `- **命中雷区**：${item.trigger_hit}\n`;
+          md += `- **隐藏独白**：${item.thought}\n\n`;
+          md += `${item.reply}\n\n`;
+        }
+      });
+      triggerDownload(md, `experiment_transcript_${Date.now()}.md`, 'text/markdown;charset=utf-8');
+      showToast('Markdown 记录已导出');
+    }
+
+    function exportJsonLog() {
+      if (historyLogs.length === 0) {
+        showToast('暂无日志可导出');
+        return;
+      }
+      const payload = { config: expConfig, defense_curve: defenseCurve, logs: historyLogs };
+      triggerDownload(JSON.stringify(payload, null, 2), `experiment_log_${Date.now()}.json`, 'application/json;charset=utf-8');
+      showToast('JSON 完整日志已导出');
+    }
+
+    function triggerDownload(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    /* =========================================================================
+       12. 配置弹窗逻辑（Tab 切换、API 预设、连通性测试、JSON 拖拽导入）
+       ========================================================================= */
+    function openConfigModal(tab = 1) {
+      pauseExecution();
+      document.getElementById('inpBaseUrl').value = apiConfig.baseUrl || '';
+      document.getElementById('inpApiKey').value = apiConfig.apiKey || '';
+      document.getElementById('inpModel').value = apiConfig.model || '';
+      document.getElementById('inpTemp').value = apiConfig.temperature ?? 0.85;
+      document.getElementById('inpMaxHistory').value = apiConfig.maxHistory ?? 16;
+      document.getElementById('inpDelay').value = apiConfig.delaySec ?? 2.5;
+      document.getElementById('chkSaveLocal').checked = apiConfig.saveLocal !== false;
+
+      highlightPresetBtn(apiConfig.preset || 'deepseek');
+      document.getElementById('jsonEditor').value = JSON.stringify(expConfig, null, 2);
+      document.getElementById('testResult').className = 'test-result';
+      document.getElementById('jsonStatus').className = 'test-result';
+
+      switchModalTab(tab);
+      document.getElementById('configModal').classList.add('open');
+    }
+
+    function closeConfigModal() {
+      document.getElementById('configModal').classList.remove('open');
+    }
+
+    function switchModalTab(num) {
+      document.getElementById('tabBtn1').classList.toggle('active', num === 1);
+      document.getElementById('tabBtn2').classList.toggle('active', num === 2);
+      document.getElementById('tabPane1').classList.toggle('active', num === 1);
+      document.getElementById('tabPane2').classList.toggle('active', num === 2);
+    }
+
+    function highlightPresetBtn(key) {
+      document.querySelectorAll('.preset-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.preset === key);
+      });
+    }
+
+    function applyPreset(key) {
+      apiConfig.preset = key;
+      highlightPresetBtn(key);
+      const p = API_PRESETS[key];
+      if (p && key !== 'custom') {
+        document.getElementById('inpBaseUrl').value = p.baseUrl;
+        document.getElementById('inpModel').value = p.model;
+      }
+    }
+
+    function toggleKeyVisibility() {
+      const inp = document.getElementById('inpApiKey');
+      const btn = document.getElementById('btnToggleKey');
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        btn.textContent = '🙈 隐藏';
+      } else {
+        inp.type = 'password';
+        btn.textContent = '👁 显示';
+      }
+    }
+
+    async function testApiConnectivity() {
+      const baseUrl = document.getElementById('inpBaseUrl').value.trim().replace(/\/+$/, '');
+      const apiKey = document.getElementById('inpApiKey').value.trim();
+      const model = document.getElementById('inpModel').value.trim();
+      const resEl = document.getElementById('testResult');
+
+      if (!baseUrl || !model) {
+        resEl.className = 'test-result err';
+        resEl.textContent = '请填写完整的 Base URL 和模型名称。';
+        return;
+      }
+
+      resEl.className = 'test-result ok';
+      resEl.textContent = '正在发送测试请求...';
+
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+
+      try {
+        const resp = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model,
+            messages: [{ role: 'user', content: '回复 OK 两字即可' }],
+            max_tokens: 16
+          })
+        });
+        if (!resp.ok) {
+          const t = await resp.text().catch(() => '');
+          throw new Error(`HTTP ${resp.status} ${t.slice(0, 120)}`);
+        }
+        const data = await resp.json();
+        const reply = data?.choices?.[0]?.message?.content || '连接正常';
+        resEl.className = 'test-result ok';
+        resEl.textContent = `✓ 连通成功！模型返回：${String(reply).replace(/<think>[\s\S]*?<\/think>/gi, '').trim().slice(0, 40)}`;
+      } catch (e) {
+        resEl.className = 'test-result err';
+        resEl.textContent = `✕ 连接失败：${e.message}`;
+      }
+    }
+
+    function downloadTemplateJson() {
+      triggerDownload(JSON.stringify(DEFAULT_EXPERIMENT_CONFIG, null, 2), 'exp_043_template.json', 'application/json;charset=utf-8');
+      showToast('已下载默认模板 JSON (EXP-043)');
+    }
+
+    function validateAndFormatJson() {
+      const editor = document.getElementById('jsonEditor');
+      const status = document.getElementById('jsonStatus');
+      try {
+        const parsed = JSON.parse(editor.value);
+        if (!parsed.agentA || !parsed.agentB || !parsed.agentA.name || !parsed.agentB.name) {
+          throw new Error('缺少必要的 agentA 或 agentB 字段');
+        }
+        editor.value = JSON.stringify(parsed, null, 2);
+        status.className = 'test-result ok';
+        status.textContent = '✓ JSON 校验通过并已格式化';
+        return parsed;
+      } catch (e) {
+        status.className = 'test-result err';
+        status.textContent = `✕ JSON 格式错误：${e.message}`;
+        return null;
+      }
+    }
+
+    function restoreDefaultConfig() {
+      document.getElementById('jsonEditor').value = JSON.stringify(DEFAULT_EXPERIMENT_CONFIG, null, 2);
+      const status = document.getElementById('jsonStatus');
+      status.className = 'test-result ok';
+      status.textContent = '已恢复默认配置：EXP-043 // 林知行 × 周明远';
+    }
+
+    function handleFileSelect(ev) {
+      const file = ev.target.files?.[0];
+      if (file) readJsonFile(file);
+      ev.target.value = '';
+    }
+
+    function readJsonFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        document.getElementById('jsonEditor').value = String(reader.result || '');
+        validateAndFormatJson();
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function saveAndApplyAll() {
+      const parsedCfg = validateAndFormatJson();
+      if (!parsedCfg) {
+        switchModalTab(2);
+        return;
+      }
+
+      expConfig = parsedCfg;
+      apiConfig = {
+        preset: apiConfig.preset || 'deepseek',
+        baseUrl: document.getElementById('inpBaseUrl').value.trim(),
+        apiKey: document.getElementById('inpApiKey').value.trim(),
+        model: document.getElementById('inpModel').value.trim() || 'deepseek-flash',
+        temperature: Number(document.getElementById('inpTemp').value) || 0.85,
+        maxHistory: Number(document.getElementById('inpMaxHistory').value) || 16,
+        delaySec: Number(document.getElementById('inpDelay').value) || 2.5,
+        saveLocal: document.getElementById('chkSaveLocal').checked
+      };
+
+      if (apiConfig.saveLocal) {
+        try {
+          localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(expConfig));
+          localStorage.setItem(STORAGE_KEY_API, JSON.stringify(apiConfig));
+        } catch (_) {}
+      }
+
+      applyHeaderAndAgentMeta();
+      closeConfigModal();
+      showToast('配置已保存并生效');
+    }
+
+    /* =========================================================================
+       13. 工具函数与快捷键绑定
+       ========================================================================= */
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // 拖拽上传绑定
+    const dropZone = document.getElementById('dropZone');
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) readJsonFile(file);
+    });
+
+    // 导演输入框回车直接注入
+    document.getElementById('directorInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        injectDirectorEvent();
+      }
+    });
+
+    // 全局快捷键
+    document.addEventListener('keydown', (e) => {
+      const modalOpen = document.getElementById('configModal').classList.contains('open');
+      if (modalOpen) {
+        if (e.key === 'Escape') closeConfigModal();
+        return;
+      }
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (isTyping) {
+          finishTypewriter();
+        } else {
+          toggleLiveRun();
+        }
+      } else if (e.key === 'ArrowRight' && runMode === 'demo') {
+        e.preventDefault();
+        stepOfflineDemo();
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        toggleCleanMode();
+      }
+    });
+
+    // 启动初始化
+    window.onload = function () {
+      loadFromStorage();
+      applyHeaderAndAgentMeta();
+    };
+  </script>
+</body>
+</html>
